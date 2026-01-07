@@ -1,0 +1,78 @@
+---
+- name: Configure High-Frequency Trading Kernel (Linux 6.12+ PREEMPT_RT)
+  hosts: trading_servers
+  become: yes
+  vars:
+    kernel_version: "6.12.0"
+    rt_patch_version: "rt1"
+    
+  tasks:
+    - name: Install build dependencies
+      apt:
+        name:
+          - build-essential
+          - libncurses-dev
+          - bison
+          - flex
+          - libssl-dev
+          - libelf-dev
+          - dwarves
+          - zstd
+        state: present
+        update_cache: yes
+
+    - name: Download Linux Kernel Source
+      get_url:
+        url: "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-{{ kernel_version }}.tar.xz"
+        dest: "/usr/src/linux-{{ kernel_version }}.tar.xz"
+
+    - name: Extract Kernel Source
+      unarchive:
+        src: "/usr/src/linux-{{ kernel_version }}.tar.xz"
+        dest: "/usr/src/"
+        remote_src: yes
+
+    - name: Download PREEMPT_RT Patch
+      get_url:
+        url: "https://cdn.kernel.org/pub/linux/kernel/projects/rt/6.12/patch-{{ kernel_version }}-{{ rt_patch_version }}.patch.xz"
+        dest: "/usr/src/patch-{{ kernel_version }}-{{ rt_patch_version }}.patch.xz"
+
+    - name: Apply PREEMPT_RT Patch
+      shell: |
+        xz -d /usr/src/patch-{{ kernel_version }}-{{ rt_patch_version }}.patch.xz
+        cd /usr/src/linux-{{ kernel_version }}
+        patch -p1 < ../patch-{{ kernel_version }}-{{ rt_patch_version }}.patch
+      args:
+        creates: "/usr/src/linux-{{ kernel_version }}/.patched"
+
+    - name: Configure Kernel for Real-Time
+      shell: |
+        cd /usr/src/linux-{{ kernel_version }}
+        make defconfig
+        ./scripts/config --enable CONFIG_PREEMPT_RT
+        ./scripts/config --disable CONFIG_CPU_FREQ
+        ./scripts/config --disable CONFIG_CPU_IDLE
+        ./scripts/config --enable CONFIG_NO_HZ_FULL
+        ./scripts/config --set-val CONFIG_HZ 1000
+      args:
+        chdir: "/usr/src/linux-{{ kernel_version }}"
+
+    - name: Compile Kernel (This takes time)
+      shell: |
+        cd /usr/src/linux-{{ kernel_version }}
+        make -j$(nproc)
+        make modules_install
+        make install
+      async: 7200
+      poll: 60
+      
+    - name: Update Grub to use new kernel and isolate CPUs
+      lineinfile:
+        path: /etc/default/grub
+        regexp: '^GRUB_CMDLINE_LINUX_DEFAULT='
+        line: 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash isolcpus=2-15 rcu_nocbs=2-15 nohz_full=2-15 hugepages=1024 default_hugepagesz=1G"'
+      notify: update-grub
+
+  handlers:
+    - name: update-grub
+      command: update-grub

@@ -1,0 +1,44 @@
+---
+- name: Configure Precision Time Protocol (PTP)
+  hosts: trading_servers
+  become: yes
+
+  tasks:
+    - name: Install Linux PTP
+      apt:
+        name: linuxptp
+        state: present
+
+    - name: Configure ptp4l (Hardware Timestamping)
+      copy:
+        dest: /etc/linuxptp/ptp4l.conf
+        content: |
+          [global]
+          # Hardware adjustments
+          time_stamping hardware
+          tx_timestamp_timeout 1
+          logging_level 6
+          
+          # Slave only mode to sync with exchange master
+          slaveOnly 1
+          priority1 255
+          priority2 255
+          
+          [eth0]
+          # Interface connected to PTP master
+
+    - name: Configure Phc2sys (Sync NIC clock to System Clock)
+      copy:
+        dest: /etc/default/linuxptp
+        content: |
+          # Sync CLOCK_REALTIME (system) from ptp4l (NIC)
+          PHC2SYS_OPTIONS="-a -r -r" 
+
+    - name: Start PTP Services
+      systemd:
+        name: "{{ item }}"
+        state: started
+        enabled: yes
+      loop:
+        - ptp4l
+        - phc2sys

@@ -1,0 +1,50 @@
+---
+- name: Configure Low Latency Networking (DPDK & Solarflare)
+  hosts: trading_servers
+  become: yes
+  
+  tasks:
+    - name: Install DPDK and tools
+      apt:
+        name:
+          - dpdk
+          - dpdk-dev
+          - python3-pyelftools
+        state: present
+
+    - name: Reserve Hugepages for DPDK
+      sysctl:
+        name: vm.nr_hugepages
+        value: '1024'
+        state: present
+        reload: yes
+
+    - name: Load VFIO-PCI driver
+      modprobe:
+        name: vfio-pci
+        state: present
+
+    - name: Bind Network Interface to DPDK
+      shell: |
+        dpdk-devbind.py --bind=vfio-pci {{ network_interface }}
+      vars:
+        network_interface: "eth1" # Replace with actual interface
+
+    - name: Solarflare OpenOnload Installation (If hardware present)
+      shell: |
+        # Placeholder for OpenOnload installation logic
+        # dependent on owning the proprietary driver zip
+        echo "Please place 'onload' sources in /opt/"
+      when: install_solarflare | default(false) | bool
+
+    - name: Tune Network Stack (sysctl)
+      sysctl:
+        name: "{{ item.name }}"
+        value: "{{ item.value }}"
+        state: present
+      loop:
+        - { name: 'net.core.rmem_max', value: '134217728' }
+        - { name: 'net.core.wmem_max', value: '134217728' }
+        - { name: 'net.ipv4.tcp_timestamps', value: '0' }
+        - { name: 'net.ipv4.tcp_sack', value: '0' }
+        - { name: 'net.ipv4.tcp_low_latency', value: '1' }

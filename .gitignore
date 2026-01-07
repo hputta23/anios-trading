@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.env
+
+# Virtual Machine specifics
+nvme_swap/
+*.ctx
+anios_state.json
+
+# Logs
+*.log
+streamlit_pro.log
+
+# System
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
